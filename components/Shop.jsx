@@ -12,6 +12,28 @@ const products = [
 
 const frameSizes = ["A5 (15 x 21 cm)", "A4 (21 x 30 cm)", "A3 (30 x 42 cm)", "30 x 40 cm", "40 x 60 cm"];
 
+function onlyDigits(value = "") {
+  return String(value).replace(/\D/g, "");
+}
+
+function parsePriceToCents(value) {
+  const normalized = String(value ?? "").replace(".", "").replace(",", ".");
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? Math.round(parsed * 100) : 0;
+}
+
+function formatMoney(cents) {
+  return new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  }).format((cents || 0) / 100);
+}
+
+function formatDeliveryTime(days) {
+  if (!days) return "Prazo informado pela transportadora";
+  return `${days} dia${Number(days) > 1 ? "s" : ""} util${Number(days) > 1 ? "eis" : ""}`;
+}
+
 function RequiredText() {
   return <small className="required-hint">Obrigatório</small>;
 }
@@ -240,14 +262,59 @@ function AddressFields() {
   );
 }
 
-function PaymentFields({ value, onChange, product }) {
+function ShippingOptions({ options, selected, onSelect, loading, error }) {
+  if (loading) {
+    return (
+      <fieldset className="form-section shipping-section">
+        <legend>Frete</legend>
+        <div className="shipping-empty">Calculando as melhores opcoes de entrega...</div>
+      </fieldset>
+    );
+  }
+
+  return (
+    <fieldset className="form-section shipping-section">
+      <legend>Frete</legend>
+      {error && <p className="shipping-error">{error}</p>}
+      {options.length > 0 ? (
+        <div className="shipping-options">
+          {options.map((option) => (
+            <label className={selected?.id === option.id ? "selected" : ""} key={option.id}>
+              <input
+                type="radio"
+                name="frete_servico"
+                value={option.id}
+                checked={selected?.id === option.id}
+                onChange={() => onSelect(option)}
+                required
+              />
+              <span>
+                <b>{option.name}</b>
+                <small>{option.company || "SuperFrete"} - {formatDeliveryTime(option.deliveryTime)}</small>
+              </span>
+              <strong>{formatMoney(option.priceCents)}</strong>
+            </label>
+          ))}
+        </div>
+      ) : (
+        <div className="shipping-empty">Preencha o CEP e clique em calcular frete para ver as opcoes.</div>
+      )}
+    </fieldset>
+  );
+}
+
+function PaymentFields({ value, onChange, product, shipping }) {
+  const productCents = parsePriceToCents(product.price);
+  const shippingCents = shipping?.priceCents ?? 0;
+  const totalCents = productCents + shippingCents;
+
   return (
     <fieldset className="form-section payment-section">
       <legend>Forma de pagamento</legend>
-      <div className="payment-options">
+      <div className="payment-options simple-payment-options">
         {[
-          ["pix", "Pix", "Pagamento rápido após a aprovação da arte."],
-          ["cartao", "Cartão", "Link seguro enviado após a confirmação."],
+          ["pix", "Pix", "Pagamento rápido via QR Code."],
+          ["cartao", "Cartão de crédito", "Checkout seguro via InfinitePay em até 12x."],
         ].map(([method, label, description]) => (
           <label className={value === method ? "selected" : ""} key={method}>
             <input
@@ -263,11 +330,23 @@ function PaymentFields({ value, onChange, product }) {
           </label>
         ))}
       </div>
-      <div className="order-summary">
-        <div><span>Produto</span><b>{product.title}</b></div>
-        <div><span>Valor inicial</span><b>R$ {product.price}</b></div>
-        <p>O valor final e o pagamento serão confirmados depois da aprovação da arte.</p>
+      {value === "cartao" && (
+        <div className="card-payment-note">
+          <b>Pagamento seguro via InfinitePay</b>
+          <p>Ao continuar, você será redirecionado para um link seguro da InfinitePay para concluir o pagamento com cartão de crédito.</p>
+        </div>
+      )}
+      <div className="order-summary simple-order-summary">
+        <div><span>Produto</span><b>{product.title}</b><strong>{formatMoney(productCents)}</strong></div>
+        <div><span>Frete</span><b>{shipping?.name ?? "Selecione na entrega"}</b><strong>{formatMoney(shippingCents)}</strong></div>
+        {shipping && <p>{shipping.company || "SuperFrete"} - {formatDeliveryTime(shipping.deliveryTime)}</p>}
+        <div className="order-total"><span>Total agora</span><strong>{formatMoney(totalCents)}</strong></div>
+        <p>O pedido segue para aprovacao da arte. O pagamento considera produto + frete selecionado.</p>
       </div>
+      <label className="terms-check">
+        <input name="aceite_contato" type="checkbox" required />
+        Autorizo o contato sobre este pedido e confirmo que os dados informados estao corretos.
+      </label>
     </fieldset>
   );
 }
@@ -338,6 +417,11 @@ export default function Shop() {
   const [submitError, setSubmitError] = useState("");
   const [copied, setCopied] = useState(false);
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
+  const [shippingOptions, setShippingOptions] = useState([]);
+  const [selectedShipping, setSelectedShipping] = useState(null);
+  const [shippingLoading, setShippingLoading] = useState(false);
+  const [shippingError, setShippingError] = useState("");
+  const [quotedPostalCode, setQuotedPostalCode] = useState("");
   const visibleProducts = useMemo(
     () => products.filter((product) => filter === "all" || product.category === filter),
     [filter],
@@ -370,6 +454,10 @@ export default function Shop() {
     setSubmitting(true);
 
     try {
+      if (!selectedShipping) {
+        throw new Error("Selecione uma opcao de frete antes de finalizar.");
+      }
+
       if (payment === "pix") {
         const response = await fetch("/api/payments/pix", {
           method: "POST",
@@ -378,6 +466,8 @@ export default function Shop() {
             productName: selected.title,
             name: payload.cliente_nome,
             cpf: payload.cliente_cpf,
+            destinationPostalCode: payload.entrega_cep,
+            shippingServiceId: selectedShipping?.id,
           }),
         });
         const data = await response.json();
@@ -394,6 +484,8 @@ export default function Shop() {
               email: payload.cliente_email,
               phone: payload.cliente_telefone,
             },
+            destinationPostalCode: payload.entrega_cep,
+            shippingServiceId: selectedShipping?.id,
             address: {
               cep: payload.entrega_cep,
               street: payload.entrega_rua,
@@ -428,6 +520,11 @@ export default function Shop() {
     setSubmitting(false);
     setCopied(false);
     setPaymentConfirmed(false);
+    setShippingOptions([]);
+    setSelectedShipping(null);
+    setShippingLoading(false);
+    setShippingError("");
+    setQuotedPostalCode("");
   }
 
   function openProduct(product) {
@@ -439,6 +536,11 @@ export default function Shop() {
     setSubmitError("");
     setCopied(false);
     setPaymentConfirmed(false);
+    setShippingOptions([]);
+    setSelectedShipping(null);
+    setShippingLoading(false);
+    setShippingError("");
+    setQuotedPostalCode("");
   }
 
   async function copyPixCode() {
@@ -448,7 +550,42 @@ export default function Shop() {
     window.setTimeout(() => setCopied(false), 2200);
   }
 
-  function nextStep(event) {
+  async function calculateShipping(formData) {
+    const postalCode = onlyDigits(formData.get("entrega_cep"));
+    setShippingError("");
+
+    if (selectedShipping && quotedPostalCode === postalCode) {
+      return true;
+    }
+
+    setShippingLoading(true);
+    setShippingOptions([]);
+    setSelectedShipping(null);
+    try {
+      const response = await fetch("/api/shipping/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productName: selected.title,
+          destinationPostalCode: postalCode,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Nao foi possivel calcular o frete.");
+
+      setShippingOptions(data.options ?? []);
+      setSelectedShipping(data.options?.[0] ?? null);
+      setQuotedPostalCode(postalCode);
+      return false;
+    } catch (error) {
+      setShippingError(error.message);
+      return false;
+    } finally {
+      setShippingLoading(false);
+    }
+  }
+
+  async function nextStep(event) {
     const form = event.currentTarget.closest("form");
     const currentPanel = form.querySelector(`[data-step="${step}"]`);
     const fields = [...currentPanel.querySelectorAll("input, select, textarea")];
@@ -456,6 +593,11 @@ export default function Shop() {
     if (invalid) {
       invalid.reportValidity();
       return;
+    }
+    if (step === 2) {
+      const formData = new FormData(form);
+      const canAdvance = await calculateShipping(formData);
+      if (!canAdvance) return;
     }
     setStep((current) => Math.min(current + 1, 3));
   }
@@ -541,21 +683,28 @@ export default function Shop() {
                 </section>
                 <section className={`form-step delivery-step ${step === 2 ? "active" : ""}`} data-step="2">
                   <CustomerFields />
-                  <AddressFields />
+                  <div className="delivery-column">
+                    <AddressFields />
+                    <ShippingOptions
+                      options={shippingOptions}
+                      selected={selectedShipping}
+                      onSelect={setSelectedShipping}
+                      loading={shippingLoading}
+                      error={shippingError}
+                    />
+                  </div>
                 </section>
                 <section className={`form-step ${step === 3 ? "active" : ""}`} data-step="3">
-                  <PaymentFields value={payment} onChange={setPayment} product={selected} />
-                  <label className="terms-check">
-                    <input name="aceite_contato" type="checkbox" required />
-                    Autorizo o contato sobre este pedido e confirmo que os dados informados estão corretos.
-                  </label>
+                  <PaymentFields value={payment} onChange={setPayment} product={selected} shipping={selectedShipping} />
                 </section>
 
                 <div className="step-actions">
                   {submitError && <p className="payment-error">{submitError}</p>}
                   {step > 1 && <button className="step-back" type="button" onClick={() => setStep(step - 1)}>← Voltar</button>}
                   {step < 3 ? (
-                    <button className="button button-primary" type="button" onClick={nextStep}>Continuar <span>→</span></button>
+                    <button className="button button-primary" type="button" onClick={nextStep} disabled={shippingLoading}>
+                      {shippingLoading ? "Calculando..." : step === 2 && !selectedShipping ? "Calcular frete" : "Continuar"} <span>{"->"}</span>
+                    </button>
                   ) : (
                     <button className="button button-primary" type="submit" disabled={submitting}>
                       {submitting

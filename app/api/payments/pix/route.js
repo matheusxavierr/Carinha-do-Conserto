@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createImmediatePixCharge } from "@/lib/efi-pix";
-import { getProductPrice } from "@/lib/products";
+import { centsToDecimal, getProductPrice } from "@/lib/products";
+import { getShippingOption } from "@/lib/superfrete";
 
 export const runtime = "nodejs";
 
@@ -32,25 +33,45 @@ export async function POST(request) {
     const price = getProductPrice(body.productName);
     const cpf = onlyDigits(body.cpf);
     const name = String(body.name ?? "").trim();
+    const destinationPostalCode = onlyDigits(body.destinationPostalCode);
 
     if (!price) {
-      return NextResponse.json({ error: "Produto inválido." }, { status: 400 });
+      return NextResponse.json({ error: "Produto invalido." }, { status: 400 });
     }
     if (cpf.length !== 11 || name.length < 3) {
-      return NextResponse.json({ error: "Nome ou CPF inválido." }, { status: 400 });
+      return NextResponse.json({ error: "Nome ou CPF invalido." }, { status: 400 });
+    }
+    if (!body.shippingServiceId || destinationPostalCode.length !== 8) {
+      return NextResponse.json({ error: "Frete invalido para gerar o Pix." }, { status: 400 });
     }
 
+    const shipping = await getShippingOption({
+      productName: body.productName,
+      destinationPostalCode,
+      serviceId: body.shippingServiceId,
+    });
+    if (!shipping) {
+      return NextResponse.json({ error: "Opcao de frete indisponivel." }, { status: 400 });
+    }
+
+    const totalCents = price.cents + shipping.priceCents;
     const payment = await createImmediatePixCharge({
-      amount: price.decimal,
+      amount: centsToDecimal(totalCents),
       cpf,
       name,
-      description: `Pedido ${body.productName} - Carinha do Conserto`,
+      description: `Pedido ${body.productName} + frete - Carinha do Conserto`,
     });
 
-    return NextResponse.json(payment, { status: 201 });
+    return NextResponse.json({
+      ...payment,
+      productAmount: price.decimal,
+      shipping,
+      totalAmount: centsToDecimal(totalCents),
+    }, { status: 201 });
   } catch (error) {
-    console.error("Falha ao criar cobrança Pix:", error);
-    const configurationError = error.message?.startsWith("Configuração Pix incompleta");
+    console.error("Falha ao criar cobranca Pix:", error);
+    const configurationError = error.message?.startsWith("Configuracao Pix incompleta")
+      || error.message?.startsWith("Configura");
     const debug = process.env.NODE_ENV !== "production"
       ? {
           message: error.message,
@@ -62,8 +83,8 @@ export async function POST(request) {
     return NextResponse.json(
       {
         error: configurationError
-          ? "O pagamento Pix ainda não foi configurado."
-          : "Não foi possível gerar o Pix. Tente novamente.",
+          ? "O pagamento Pix ainda nao foi configurado."
+          : "Nao foi possivel gerar o Pix. Tente novamente.",
         debug,
       },
       { status: configurationError ? 503 : 502 },

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createInfinitePayCheckout } from "@/lib/infinitepay";
 import { getProductPrice } from "@/lib/products";
+import { getShippingOption } from "@/lib/superfrete";
 
 export const runtime = "nodejs";
 
@@ -42,23 +43,49 @@ export async function POST(request) {
     const name = String(body.customer?.name ?? "").trim();
     const email = String(body.customer?.email ?? "").trim();
     const phone = cleanPhone(body.customer?.phone);
+    const destinationPostalCode = onlyDigits(body.destinationPostalCode ?? body.address?.cep);
 
-    if (!price) return NextResponse.json({ error: "Produto inválido." }, { status: 400 });
+    if (!price) return NextResponse.json({ error: "Produto invalido." }, { status: 400 });
     if (name.length < 3 || !email.includes("@") || phone.length < 13) {
-      return NextResponse.json({ error: "Dados do cliente inválidos." }, { status: 400 });
+      return NextResponse.json({ error: "Dados do cliente invalidos." }, { status: 400 });
+    }
+    if (!body.shippingServiceId || destinationPostalCode.length !== 8) {
+      return NextResponse.json({ error: "Frete invalido para gerar o checkout." }, { status: 400 });
+    }
+
+    const shipping = await getShippingOption({
+      productName: body.productName,
+      destinationPostalCode,
+      serviceId: body.shippingServiceId,
+    });
+    if (!shipping) {
+      return NextResponse.json({ error: "Opcao de frete indisponivel." }, { status: 400 });
     }
 
     const origin = request.headers.get("origin") || new URL(request.url).origin;
     const redirectUrl = process.env.INFINITEPAY_REDIRECT_URL || `${origin}/pagamento/sucesso`;
     const webhookUrl = process.env.INFINITEPAY_WEBHOOK_URL || undefined;
+    const totalCents = price.cents + shipping.priceCents;
 
     const checkout = await createInfinitePayCheckout({
       productName: body.productName,
-      amountCents: price.cents,
+      amountCents: totalCents,
+      items: [
+        {
+          quantity: 1,
+          price: price.cents,
+          description: body.productName,
+        },
+        {
+          quantity: 1,
+          price: shipping.priceCents,
+          description: `Frete - ${shipping.name}${shipping.company ? ` (${shipping.company})` : ""}`,
+        },
+      ],
       orderNsu: body.orderNsu || makeOrderNsu(),
       customer: { name, email, phone },
       address: {
-        cep: onlyDigits(body.address?.cep),
+        cep: destinationPostalCode,
         street: body.address?.street,
         neighborhood: body.address?.neighborhood,
         number: body.address?.number,
@@ -68,10 +95,16 @@ export async function POST(request) {
       webhookUrl,
     });
 
-    return NextResponse.json(checkout, { status: 201 });
+    return NextResponse.json({
+      ...checkout,
+      shipping,
+      productAmountCents: price.cents,
+      totalAmountCents: totalCents,
+    }, { status: 201 });
   } catch (error) {
     console.error("Falha ao criar checkout InfinitePay:", error);
-    const configurationError = error.message?.startsWith("Configuração InfinitePay incompleta");
+    const configurationError = error.message?.startsWith("Configuracao InfinitePay incompleta")
+      || error.message?.startsWith("Configura");
     const debug = process.env.NODE_ENV !== "production"
       ? {
           message: error.message,
@@ -83,8 +116,8 @@ export async function POST(request) {
     return NextResponse.json(
       {
         error: configurationError
-          ? "O pagamento por cartão ainda não foi configurado."
-          : "Não foi possível gerar o checkout seguro. Tente novamente.",
+          ? "O pagamento por cartao ainda nao foi configurado."
+          : "Nao foi possivel gerar o checkout seguro. Tente novamente.",
         debug,
       },
       { status: configurationError ? 503 : 502 },
