@@ -341,7 +341,7 @@ function PaymentFields({ value, onChange, product, shipping }) {
         <div><span>Frete</span><b>{shipping?.name ?? "Selecione na entrega"}</b><strong>{formatMoney(shippingCents)}</strong></div>
         {shipping && <p>{shipping.company || "SuperFrete"} - {formatDeliveryTime(shipping.deliveryTime)}</p>}
         <div className="order-total"><span>Total agora</span><strong>{formatMoney(totalCents)}</strong></div>
-        <p>O pedido segue para aprovacao da arte. O pagamento considera produto + frete selecionado.</p>
+        <p>O pedido segue para aprovação da arte. O pagamento considera produto + frete selecionado.</p>
       </div>
       <label className="terms-check">
         <input name="aceite_contato" type="checkbox" required />
