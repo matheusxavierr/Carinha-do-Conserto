@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createInfinitePayCheckout } from "@/lib/infinitepay";
 import { getProductPrice } from "@/lib/products";
 import { getShippingOption } from "@/lib/superfrete";
+import { attachCardPaymentToOrder } from "@/lib/orders";
 
 export const runtime = "nodejs";
 
@@ -39,7 +40,7 @@ export async function POST(request) {
     attempts.set(clientId, [...recentAttempts, now]);
 
     const body = await request.json();
-    const price = getProductPrice(body.productName);
+    const price = await getProductPrice(body.productName);
     const name = String(body.customer?.name ?? "").trim();
     const email = String(body.customer?.email ?? "").trim();
     const phone = cleanPhone(body.customer?.phone);
@@ -66,6 +67,7 @@ export async function POST(request) {
     const redirectUrl = process.env.INFINITEPAY_REDIRECT_URL || `${origin}/pagamento/sucesso`;
     const webhookUrl = process.env.INFINITEPAY_WEBHOOK_URL || undefined;
     const totalCents = price.cents + shipping.priceCents;
+    const orderNsu = body.orderNsu || body.orderNumber || makeOrderNsu();
 
     const checkout = await createInfinitePayCheckout({
       productName: body.productName,
@@ -82,7 +84,7 @@ export async function POST(request) {
           description: `Frete - ${shipping.name}${shipping.company ? ` (${shipping.company})` : ""}`,
         },
       ],
-      orderNsu: body.orderNsu || makeOrderNsu(),
+      orderNsu,
       customer: { name, email, phone },
       address: {
         cep: destinationPostalCode,
@@ -95,8 +97,16 @@ export async function POST(request) {
       webhookUrl,
     });
 
+    await attachCardPaymentToOrder({
+      orderId: body.orderId,
+      checkout,
+      orderNsu,
+      amountCents: totalCents,
+    });
+
     return NextResponse.json({
       ...checkout,
+      orderId: body.orderId,
       shipping,
       productAmountCents: price.cents,
       totalAmountCents: totalCents,

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-const products = [
+const DEFAULT_PRODUCTS = [
   { category: "capinha", kind: "case", label: "Capinhas", title: "Capinha personalizada", price: "49,90", art: "purple-case", badge: "Mais pedido" },
   { category: "quadro", kind: "frame", label: "Quadros", title: "Quadro personalizado", price: "39,90", art: "art-frame" },
   { category: "capinha", kind: "case", label: "Capinhas", title: "Capinha com foto", price: "54,90", art: "black-case", badge: "Novo" },
@@ -56,6 +56,15 @@ function formatPhone(value) {
   return digits
     .replace(/^(\d{2})(\d)/, "($1) $2")
     .replace(/(\d{5})(\d)/, "$1-$2");
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
 }
 
 function PhoneModelField({ prefix = "celular" }) {
@@ -373,6 +382,69 @@ function FrameOptions({ prefix = "quadro" }) {
   );
 }
 
+function FileUploadField() {
+  const inputRef = useRef(null);
+  const [files, setFiles] = useState([]);
+
+  function syncFiles(nextFiles) {
+    const dataTransfer = new DataTransfer();
+    nextFiles.forEach((file) => dataTransfer.items.add(file));
+    if (inputRef.current) inputRef.current.files = dataTransfer.files;
+    setFiles(nextFiles);
+  }
+
+  function addFiles(fileList) {
+    const incoming = Array.from(fileList ?? []);
+    const merged = [...files];
+    incoming.forEach((file) => {
+      const key = `${file.name}-${file.size}-${file.lastModified}`;
+      if (!merged.some((current) => `${current.name}-${current.size}-${current.lastModified}` === key)) {
+        merged.push(file);
+      }
+    });
+    syncFiles(merged);
+  }
+
+  function removeFile(index) {
+    syncFiles(files.filter((_, currentIndex) => currentIndex !== index));
+  }
+
+  return (
+    <label className="upload full">
+      <span>+ Adicionar imagens de referência</span>
+      <small>Obrigatório. Você pode selecionar mais de uma imagem em JPG ou PNG.</small>
+      <input
+        ref={inputRef}
+        name="personalizacao_arquivos"
+        type="file"
+        accept="image/*"
+        multiple
+        required
+        onChange={(event) => addFiles(event.target.files)}
+      />
+      {files.length > 0 && (
+        <div className="upload-feedback">
+          <b>{files.length} imagem{files.length > 1 ? "s" : ""} selecionada{files.length > 1 ? "s" : ""}</b>
+          <ul>
+            {files.map((file, index) => (
+              <li key={`${file.name}-${file.size}-${file.lastModified}`}>
+                <span>{file.name}</span>
+                <button type="button" onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  removeFile(index);
+                }}>
+                  Remover
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </label>
+  );
+}
+
 function ProductFields({ product }) {
   return (
     <fieldset className="form-section">
@@ -396,17 +468,14 @@ function ProductFields({ product }) {
           <span>Como você imagina o resultado? <RequiredText /></span>
           <textarea name="personalizacao_descricao" placeholder="Descreva cores, frase, posição das fotos e outros detalhes importantes..." required />
         </label>
-        <label className="upload full">
-          <span>+ Adicionar imagens de referência</span>
-          <small>Obrigatório. Você pode selecionar mais de uma imagem em JPG ou PNG.</small>
-          <input name="personalizacao_arquivos" type="file" accept="image/*" multiple required />
-        </label>
+        <FileUploadField />
       </div>
     </fieldset>
   );
 }
 
-export default function Shop() {
+export default function Shop({ initialProducts = DEFAULT_PRODUCTS }) {
+  const products = useMemo(() => initialProducts ?? DEFAULT_PRODUCTS, [initialProducts]);
   const [filter, setFilter] = useState("all");
   const [selected, setSelected] = useState(null);
   const [sent, setSent] = useState(false);
@@ -424,7 +493,19 @@ export default function Shop() {
   const [quotedPostalCode, setQuotedPostalCode] = useState("");
   const visibleProducts = useMemo(
     () => products.filter((product) => filter === "all" || product.category === filter),
-    [filter],
+    [filter, products],
+  );
+  const filters = useMemo(
+    () => [
+      ["all", "Todos"],
+      ...products.reduce((items, product) => {
+        if (!items.some(([value]) => value === product.category)) {
+          items.push([product.category, product.label]);
+        }
+        return items;
+      }, []),
+    ],
+    [products],
   );
 
   useEffect(() => {
@@ -450,6 +531,15 @@ export default function Shop() {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     const payload = Object.fromEntries(formData.entries());
+    const files = await Promise.all(formData
+      .getAll("personalizacao_arquivos")
+      .filter((file) => file?.name)
+      .map(async (file) => ({
+        file_name: file.name,
+        mime_type: file.type,
+        size_bytes: file.size,
+        content: await fileToDataUrl(file),
+      })));
     setSubmitError("");
     setSubmitting(true);
 
@@ -458,11 +548,51 @@ export default function Shop() {
         throw new Error("Selecione uma opcao de frete antes de finalizar.");
       }
 
+      const orderResponse = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productName: selected.title,
+          productType: selected.kind,
+          paymentMethod: payment,
+          shippingServiceId: selectedShipping?.id,
+          customer: {
+            name: payload.cliente_nome,
+            cpf: payload.cliente_cpf,
+            email: payload.cliente_email,
+            phone: payload.cliente_telefone,
+          },
+          address: {
+            cep: payload.entrega_cep,
+            state: payload.entrega_estado,
+            city: payload.entrega_cidade,
+            neighborhood: payload.entrega_bairro,
+            street: payload.entrega_rua,
+            number: payload.entrega_numero,
+            complement: payload.entrega_complemento,
+          },
+          personalization: {
+            phoneModel: payload.celular_modelo,
+            kitPhoneModel: payload.kit_celular_modelo,
+            frameSize: payload.quadro_tamanho,
+            frameOrientation: payload.quadro_orientacao,
+            kitFrameSize: payload.kit_quadro_tamanho,
+            kitFrameOrientation: payload.kit_quadro_orientacao,
+            description: payload.personalizacao_descricao,
+          },
+          files,
+        }),
+      });
+      const orderData = await orderResponse.json();
+      if (!orderResponse.ok) throw new Error(orderData.error || "Nao foi possivel registrar o pedido.");
+      const order = orderData.order;
+
       if (payment === "pix") {
         const response = await fetch("/api/payments/pix", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            orderId: order.id,
             productName: selected.title,
             name: payload.cliente_nome,
             cpf: payload.cliente_cpf,
@@ -478,6 +608,8 @@ export default function Shop() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            orderId: order.id,
+            orderNumber: order.orderNumber,
             productName: selected.title,
             customer: {
               name: payload.cliente_nome,
@@ -605,19 +737,25 @@ export default function Shop() {
   return (
     <>
       <div className="filter-row">
-        {[["all", "Todos"], ["capinha", "Capinhas"], ["quadro", "Quadros"], ["kit", "Kits"], ["teste", "Teste"]].map(([value, label]) => (
+        {filters.map(([value, label]) => (
           <button className={filter === value ? "active" : ""} key={value} onClick={() => setFilter(value)}>{label}</button>
         ))}
       </div>
       <div className="product-grid">
         {visibleProducts.map((product) => (
-          <article className="product-card" key={product.title}>
+          <article className="product-card" key={product.id ?? product.slug ?? product.title}>
             <div className={`product-art ${product.art}`}>
               {product.badge && <span className="badge">{product.badge}</span>}
-              {product.category === "capinha" && <div className="case-mock"><i /><b>{product.art === "black-case" ? "SUA FOTO" : "SEU ESTILO"}</b></div>}
-              {product.category === "teste" && <div className="case-mock test-case"><i /><b>PIX<br />R$ 1</b></div>}
-              {product.category === "quadro" && <div className="frame-mock"><span>NOSSO</span><b>MOMENTO</b><i /></div>}
-              {product.category === "kit" && <><div className="frame-mock mini"><b>NÓS</b><i /></div><div className="case-mock mini-case"><b>LOVE</b></div></>}
+              {product.imageUrl ? (
+                <img className="product-image" src={product.imageUrl} alt={product.title} />
+              ) : (
+                <>
+                  {product.category === "capinha" && <div className="case-mock"><i /><b>{product.art === "black-case" ? "SUA FOTO" : "SEU ESTILO"}</b></div>}
+                  {product.category === "teste" && <div className="case-mock test-case"><i /><b>PIX<br />R$ 1</b></div>}
+                  {product.category === "quadro" && <div className="frame-mock"><span>NOSSO</span><b>MOMENTO</b><i /></div>}
+                  {product.category === "kit" && <><div className="frame-mock mini"><b>NÓS</b><i /></div><div className="case-mock mini-case"><b>LOVE</b></div></>}
+                </>
+              )}
             </div>
             <div className="product-meta"><div><span>{product.label}</span><h3>{product.title}</h3></div><p>A partir de <b>R$ {product.price}</b></p></div>
             <button className="card-button" onClick={() => openProduct(product)}>Personalizar <span>↗</span></button>

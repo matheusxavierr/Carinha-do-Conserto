@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createImmediatePixCharge } from "@/lib/efi-pix";
 import { centsToDecimal, getProductPrice } from "@/lib/products";
 import { getShippingOption } from "@/lib/superfrete";
+import { attachPixPaymentToOrder } from "@/lib/orders";
 
 export const runtime = "nodejs";
 
@@ -30,7 +31,7 @@ export async function POST(request) {
     attempts.set(clientId, [...recentAttempts, now]);
 
     const body = await request.json();
-    const price = getProductPrice(body.productName);
+    const price = await getProductPrice(body.productName);
     const cpf = onlyDigits(body.cpf);
     const name = String(body.name ?? "").trim();
     const destinationPostalCode = onlyDigits(body.destinationPostalCode);
@@ -62,8 +63,16 @@ export async function POST(request) {
       description: `Pedido ${body.productName} + frete - Carinha do Conserto`,
     });
 
+    await attachPixPaymentToOrder({
+      orderId: body.orderId,
+      txid: payment.txid,
+      payment,
+      amountCents: totalCents,
+    });
+
     return NextResponse.json({
       ...payment,
+      orderId: body.orderId,
       productAmount: price.decimal,
       shipping,
       totalAmount: centsToDecimal(totalCents),

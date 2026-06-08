@@ -14,7 +14,7 @@ export async function POST(request) {
     const productName = String(body.productName ?? "");
     const destinationPostalCode = onlyDigits(body.destinationPostalCode ?? body.postalCode);
 
-    if (!getProductPrice(productName)) {
+    if (!(await getProductPrice(productName))) {
       return NextResponse.json({ error: "Produto invalido." }, { status: 400 });
     }
     if (destinationPostalCode.length !== 8) {

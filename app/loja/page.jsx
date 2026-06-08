@@ -1,9 +1,13 @@
 import Shop from "@/components/Shop";
 import SectionTitle from "@/components/SectionTitle";
+import { getCatalogProducts } from "@/lib/products";
 
 export const metadata = { title: "Personalizados" };
+export const dynamic = "force-dynamic";
 
-export default function ShopPage() {
+export default async function ShopPage() {
+  const products = await getCatalogProducts();
+
   return (
     <>
       <section className="shop-hero">
@@ -14,7 +18,7 @@ export default function ShopPage() {
         <SectionTitle eyebrow="Escolha o seu" intro="Você manda a ideia. Nós criamos a arte e enviamos para sua aprovação.">
           FEITO PRA <span>COMBINAR</span><br />COM VOCÊ.
         </SectionTitle>
-        <Shop />
+        <Shop initialProducts={products} />
       </section>
       <section className="custom-process dark-section section">
         <SectionTitle eyebrow="Sem complicação" light>VOCÊ IMAGINA.<br /><span>A GENTE FAZ.</span></SectionTitle>
