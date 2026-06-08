@@ -26,3 +26,19 @@ No PowerShell, converta o certificado com:
 ```
 
 Copie o resultado para `EFI_PIX_CERTIFICATE_BASE64`. Nunca envie o certificado ou as credenciais ao navegador.
+
+## Configuração do cartão InfinitePay
+
+Preencha no `.env.local`:
+
+```env
+INFINITEPAY_HANDLE=matheus-paulino-ug5
+INFINITEPAY_REDIRECT_URL=
+INFINITEPAY_WEBHOOK_URL=
+```
+
+- `INFINITEPAY_HANDLE`: InfiniteTag sem o `$`.
+- `INFINITEPAY_REDIRECT_URL`: página de retorno após pagamento. Se vazio, usa `/pagamento/sucesso`.
+- `INFINITEPAY_WEBHOOK_URL`: endpoint público para confirmação automática. Se vazio, o link é criado sem webhook.
+
+O checkout de cartão chama `POST /api/payments/infinitepay`, cria o link seguro na InfinitePay e redireciona o usuário.

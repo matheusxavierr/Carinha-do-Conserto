@@ -1,15 +1,8 @@
 import { NextResponse } from "next/server";
 import { createImmediatePixCharge } from "@/lib/efi-pix";
+import { getProductPrice } from "@/lib/products";
 
 export const runtime = "nodejs";
-
-const PRODUCT_PRICES = {
-  "Capinha personalizada": "49.90",
-  "Capinha com foto": "54.90",
-  "Quadro personalizado": "39.90",
-  "Kit capinha + quadro": "79.90",
-  "Teste Pix": "1.00",
-};
 
 const attempts = new Map();
 const RATE_WINDOW = 10 * 60 * 1000;
@@ -36,11 +29,11 @@ export async function POST(request) {
     attempts.set(clientId, [...recentAttempts, now]);
 
     const body = await request.json();
-    const amount = PRODUCT_PRICES[body.productName];
+    const price = getProductPrice(body.productName);
     const cpf = onlyDigits(body.cpf);
     const name = String(body.name ?? "").trim();
 
-    if (!amount) {
+    if (!price) {
       return NextResponse.json({ error: "Produto inválido." }, { status: 400 });
     }
     if (cpf.length !== 11 || name.length < 3) {
@@ -48,7 +41,7 @@ export async function POST(request) {
     }
 
     const payment = await createImmediatePixCharge({
-      amount,
+      amount: price.decimal,
       cpf,
       name,
       description: `Pedido ${body.productName} - Carinha do Conserto`,

@@ -383,6 +383,30 @@ export default function Shop() {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Não foi possível gerar o Pix.");
         setPixPayment(data);
+      } else if (payment === "cartao") {
+        const response = await fetch("/api/payments/infinitepay", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            productName: selected.title,
+            customer: {
+              name: payload.cliente_nome,
+              email: payload.cliente_email,
+              phone: payload.cliente_telefone,
+            },
+            address: {
+              cep: payload.entrega_cep,
+              street: payload.entrega_rua,
+              neighborhood: payload.entrega_bairro,
+              number: payload.entrega_numero,
+              complement: payload.entrega_complemento,
+            },
+          }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Não foi possível gerar o checkout seguro.");
+        window.location.href = data.checkoutUrl;
+        return;
       }
 
       console.info("Pedido pronto para integração:", payload);
@@ -534,7 +558,9 @@ export default function Shop() {
                     <button className="button button-primary" type="button" onClick={nextStep}>Continuar <span>→</span></button>
                   ) : (
                     <button className="button button-primary" type="submit" disabled={submitting}>
-                      {submitting ? "Gerando pagamento..." : payment === "pix" ? "Gerar Pix" : "Enviar pedido"} <span>↗</span>
+                      {submitting
+                        ? payment === "cartao" ? "Gerando checkout..." : "Gerando pagamento..."
+                        : payment === "pix" ? "Gerar Pix" : "Ir para checkout"} <span>↗</span>
                     </button>
                   )}
                 </div>
