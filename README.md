@@ -42,3 +42,19 @@ INFINITEPAY_WEBHOOK_URL=
 - `INFINITEPAY_WEBHOOK_URL`: endpoint público para confirmação automática. Se vazio, o link é criado sem webhook.
 
 O checkout de cartão chama `POST /api/payments/infinitepay`, cria o link seguro na InfinitePay e redireciona o usuário.
+
+## Configuração da SuperFrete
+
+Preencha no `.env.local`:
+
+```env
+SUPERFRETE_TOKEN=
+SUPERFRETE_SANDBOX=true
+SUPERFRETE_USER_AGENT=Carinha do Conserto/1.0 (contato@carinhadoconserto.com.br)
+SUPERFRETE_ORIGIN_POSTAL_CODE=
+```
+
+- `SUPERFRETE_TOKEN`: token Bearer gerado na SuperFrete.
+- `SUPERFRETE_SANDBOX`: `true` usa `https://sandbox.superfrete.com/`; `false` usa `https://api.superfrete.com/`.
+- `SUPERFRETE_USER_AGENT`: identificação da aplicação e e-mail técnico exigidos pela API.
+- `SUPERFRETE_ORIGIN_POSTAL_CODE`: CEP de origem dos envios.
