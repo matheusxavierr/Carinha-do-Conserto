@@ -7,7 +7,7 @@ export const metadata = {
     template: "%s | Carinha do Conserto",
   },
   description:
-    "Assistencia tecnica especializada e personalizados em Santo Amaro da Imperatriz.",
+    "Assistencia tecnica especializada em Santo Amaro da Imperatriz.",
 };
 
 export default function RootLayout({ children }) {

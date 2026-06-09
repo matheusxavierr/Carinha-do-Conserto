@@ -90,7 +90,7 @@ export default function Home() {
           <p className="eyebrow">Carinha custom</p>
           <h2>CONSERTO É CUIDADO.<br /><span>PERSONALIZAR É IDENTIDADE.</span></h2>
           <p>Além de cuidar do seu aparelho, transformamos fotos, frases e momentos em capinhas e quadros únicos.</p>
-          <Link className="button button-light" href="/loja">Conhecer personalizados <span>↗</span></Link>
+          <a className="button button-light" href={process.env.NEXT_PUBLIC_STORE_URL || "https://loja.carinhadoconserto.com.br"}>Conhecer personalizados <span>↗</span></a>
         </div>
       </section>
 

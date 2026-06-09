@@ -18,7 +18,7 @@ export default function PaymentSuccessPage({ searchParams }) {
           {captureMethod && <span>Forma: <b>{captureMethod}</b></span>}
         </div>
         <div className="hero-actions">
-          <Link className="button button-primary" href="/loja">Voltar para a loja <span>↗</span></Link>
+          <Link className="button button-primary" href="/">Voltar para a loja <span>↗</span></Link>
           {receiptUrl && (
             <a className="text-link" href={receiptUrl} target="_blank" rel="noopener noreferrer">
               Ver comprovante <span>↗</span>

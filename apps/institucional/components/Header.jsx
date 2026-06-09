@@ -5,11 +5,12 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import Brand from "./Brand";
 
+const storeUrl = process.env.NEXT_PUBLIC_STORE_URL || "https://loja.carinhadoconserto.com.br";
 const links = [
   ["/", "Home"],
-  ["/servicos", "Serviços"],
-  ["/loja", "Personalizados"],
-  ["/sobre", "Sobre nós"],
+  ["/servicos", "Servicos"],
+  [storeUrl, "Personalizados", true],
+  ["/sobre", "Sobre nos"],
   ["/contato", "Contato"],
 ];
 
@@ -20,8 +21,10 @@ export default function Header() {
   return (
     <header className="site-header">
       <Brand />
-      <nav className={`main-nav ${open ? "open" : ""}`} aria-label="Navegação principal">
-        {links.map(([href, label]) => (
+      <nav className={`main-nav ${open ? "open" : ""}`} aria-label="Navegacao principal">
+        {links.map(([href, label, external]) => external ? (
+          <a href={href} key={href} onClick={() => setOpen(false)}>{label}</a>
+        ) : (
           <Link
             className={pathname === href ? "active" : ""}
             href={href}
