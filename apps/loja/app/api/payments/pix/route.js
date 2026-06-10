@@ -31,12 +31,20 @@ export async function POST(request) {
     attempts.set(clientId, [...recentAttempts, now]);
 
     const body = await request.json();
-    const price = await getProductPrice(body.productName);
+    const requestedItems = Array.isArray(body.items) && body.items.length
+      ? body.items
+      : [{ productName: body.productName, quantity: 1 }];
+    const pricedItems = await Promise.all(requestedItems.map(async (item) => ({
+      ...item,
+      quantity: Math.max(1, Number(item.quantity || 1)),
+      price: await getProductPrice(item.productName),
+    })));
+    const price = pricedItems[0]?.price;
     const cpf = onlyDigits(body.cpf);
     const name = String(body.name ?? "").trim();
     const destinationPostalCode = onlyDigits(body.destinationPostalCode);
 
-    if (!price) {
+    if (!price || pricedItems.some((item) => !item.price)) {
       return NextResponse.json({ error: "Produto invalido." }, { status: 400 });
     }
     if (cpf.length !== 11 || name.length < 3) {
@@ -55,12 +63,13 @@ export async function POST(request) {
       return NextResponse.json({ error: "Opcao de frete indisponivel." }, { status: 400 });
     }
 
-    const totalCents = price.cents + shipping.priceCents;
+    const productTotalCents = pricedItems.reduce((total, item) => total + item.price.cents * item.quantity, 0);
+    const totalCents = productTotalCents + shipping.priceCents;
     const payment = await createImmediatePixCharge({
       amount: centsToDecimal(totalCents),
       cpf,
       name,
-      description: `Pedido ${body.productName} + frete - Carinha do Conserto`,
+      description: `Pedido com ${pricedItems.length} item(ns) + frete - Carinha do Conserto`,
     });
 
     await attachPixPaymentToOrder({
@@ -73,7 +82,7 @@ export async function POST(request) {
     return NextResponse.json({
       ...payment,
       orderId: body.orderId,
-      productAmount: price.decimal,
+      productAmount: centsToDecimal(productTotalCents),
       shipping,
       totalAmount: centsToDecimal(totalCents),
     }, { status: 201 });

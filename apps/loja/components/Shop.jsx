@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PHONE_CATALOG } from "@/lib/phone-catalog";
+import Link from "next/link";
 
 const DEFAULT_PRODUCTS = [
-  { category: "capinha", kind: "case", label: "Capinhas", title: "Capinha personalizada", price: "49,90", art: "purple-case", badge: "Mais pedido" },
-  { category: "quadro", kind: "frame", label: "Quadros", title: "Quadro personalizado", price: "39,90", art: "art-frame" },
-  { category: "capinha", kind: "case", label: "Capinhas", title: "Capinha com foto", price: "54,90", art: "black-case", badge: "Novo" },
-  { category: "kit", kind: "kit", label: "Kits", title: "Kit capinha + quadro", price: "79,90", art: "art-kit" },
-  { category: "teste", kind: "case", label: "Teste", title: "Teste Pix", price: "1,00", art: "test-product", badge: "Teste Pix" },
+  { category: "capinha", kind: "case", label: "Capinhas", title: "Noite Roxa", price: "59,90", art: "style-purple", badge: "Mais pedido" },
+  { category: "capinha", kind: "case", label: "Capinhas", title: "Flores do Sul", price: "59,90", art: "style-floral", badge: "Novo" },
+  { category: "capinha", kind: "case", label: "Capinhas", title: "Mapa de Memorias", price: "59,90", art: "style-grid" },
 ];
 
 const frameSizes = ["A5 (15 x 21 cm)", "A4 (21 x 30 cm)", "A3 (30 x 42 cm)", "30 x 40 cm", "40 x 60 cm"];
@@ -27,6 +27,14 @@ function formatMoney(cents) {
     style: "currency",
     currency: "BRL",
   }).format((cents || 0) / 100);
+}
+
+function normalizeText(value = "") {
+  return String(value)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
 }
 
 function formatDeliveryTime(days) {
@@ -454,7 +462,15 @@ function ProductFields({ product }) {
       <div className="order-grid">
         {product.kind === "case" && (
           <>
-            <div className="full"><PhoneModelField /></div>
+            {product.selectedPhoneModel ? (
+              <label className="full selected-phone-field">
+                <span>Modelo do celular <RequiredText /></span>
+                <input name="celular_modelo" value={product.selectedPhoneModel} readOnly />
+                <small>Modelo selecionado no catalogo de capinhas.</small>
+              </label>
+            ) : (
+              <div className="full"><PhoneModelField /></div>
+            )}
           </>
         )}
         {product.kind === "frame" && <FrameOptions />}
@@ -474,9 +490,20 @@ function ProductFields({ product }) {
   );
 }
 
-export default function Shop({ initialProducts = DEFAULT_PRODUCTS }) {
-  const products = useMemo(() => initialProducts ?? DEFAULT_PRODUCTS, [initialProducts]);
-  const [filter, setFilter] = useState("all");
+export default function Shop({ initialProducts = DEFAULT_PRODUCTS, initialTaxonomy = { styles: [], collections: [] } }) {
+  const products = useMemo(
+    () => initialProducts?.length ? initialProducts : DEFAULT_PRODUCTS,
+    [initialProducts],
+  );
+  const [selectedStyle, setSelectedStyle] = useState("all");
+  const [selectedCollection, setSelectedCollection] = useState("all");
+  const [selectedBrandId, setSelectedBrandId] = useState("");
+  const [selectedLineId, setSelectedLineId] = useState("");
+  const [selectedPhoneModel, setSelectedPhoneModel] = useState("");
+  const [modelQuery, setModelQuery] = useState("");
+  const [productQuery, setProductQuery] = useState("");
+  const [collectionQuery, setCollectionQuery] = useState("");
+  const [sortOrder, setSortOrder] = useState("featured");
   const [selected, setSelected] = useState(null);
   const [sent, setSent] = useState(false);
   const [step, setStep] = useState(1);
@@ -491,21 +518,48 @@ export default function Shop({ initialProducts = DEFAULT_PRODUCTS }) {
   const [shippingLoading, setShippingLoading] = useState(false);
   const [shippingError, setShippingError] = useState("");
   const [quotedPostalCode, setQuotedPostalCode] = useState("");
-  const visibleProducts = useMemo(
-    () => products.filter((product) => filter === "all" || product.category === filter),
-    [filter, products],
+  const selectedBrand = PHONE_CATALOG.find((brand) => brand.id === selectedBrandId) ?? null;
+  const selectedLine = selectedBrand?.lines.find((line) => line.id === selectedLineId) ?? null;
+  const catalogStyles = useMemo(() => initialTaxonomy.styles?.length
+    ? initialTaxonomy.styles
+    : [...new Set(products.map((product) => product.metadata?.style_slug).filter(Boolean))].map((slug) => ({ slug, name: slug, metadata: {} })),
+  [initialTaxonomy.styles, products]);
+  const catalogCollections = useMemo(() => initialTaxonomy.collections?.length
+    ? initialTaxonomy.collections
+    : [...new Set(products.map((product) => product.metadata?.collection_slug).filter(Boolean))].map((slug) => ({ slug, name: slug, metadata: {} })),
+  [initialTaxonomy.collections, products]);
+  const visibleCollections = useMemo(
+    () => catalogCollections.filter((collection) => (
+      (selectedStyle === "all" || collection.metadata?.style_slug === selectedStyle)
+      && (!collectionQuery || normalizeText(collection.name).includes(normalizeText(collectionQuery)))
+    )),
+    [catalogCollections, collectionQuery, selectedStyle],
   );
-  const filters = useMemo(
-    () => [
-      ["all", "Todos"],
-      ...products.reduce((items, product) => {
-        if (!items.some(([value]) => value === product.category)) {
-          items.push([product.category, product.label]);
-        }
-        return items;
-      }, []),
-    ],
-    [products],
+  const visibleProducts = useMemo(
+    () => {
+      const query = normalizeText(productQuery);
+      const filtered = products.filter((product) => (
+        (selectedStyle === "all" || product.metadata?.style_slug === selectedStyle)
+        && (selectedCollection === "all" || product.metadata?.collection_slug === selectedCollection)
+        && (!query || normalizeText([
+          product.title,
+          product.label,
+          product.metadata?.style_slug,
+          product.metadata?.collection_slug,
+        ].filter(Boolean).join(" ")).includes(query))
+      ));
+      return [...filtered].sort((a, b) => {
+        if (sortOrder === "price-asc") return parsePriceToCents(a.price) - parsePriceToCents(b.price);
+        if (sortOrder === "price-desc") return parsePriceToCents(b.price) - parsePriceToCents(a.price);
+        if (sortOrder === "name") return String(a.title).localeCompare(String(b.title), "pt-BR");
+        return Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0);
+      });
+    },
+    [productQuery, selectedCollection, selectedStyle, sortOrder, products],
+  );
+  const visiblePhoneModels = useMemo(
+    () => selectedLine?.models.filter((model) => !modelQuery || normalizeText(model).includes(normalizeText(modelQuery))) ?? [],
+    [modelQuery, selectedLine],
   );
 
   useEffect(() => {
@@ -660,7 +714,7 @@ export default function Shop({ initialProducts = DEFAULT_PRODUCTS }) {
   }
 
   function openProduct(product) {
-    setSelected(product);
+    setSelected({ ...product, selectedPhoneModel });
     setSent(false);
     setStep(1);
     setPayment("");
@@ -736,12 +790,162 @@ export default function Shop({ initialProducts = DEFAULT_PRODUCTS }) {
 
   return (
     <>
-      <div className="filter-row">
-        {filters.map(([value, label]) => (
-          <button className={filter === value ? "active" : ""} key={value} onClick={() => setFilter(value)}>{label}</button>
-        ))}
+      <div className="case-finder">
+        <div className="case-finder-heading">
+          <div>
+            <p className="eyebrow">Encontre sua capinha</p>
+            <h3>Escolha seu celular</h3>
+          </div>
+          <div className="case-finder-progress">
+            <span className={selectedBrand ? "done" : "active"}>1. Marca</span>
+            <span className={selectedPhoneModel ? "done" : selectedBrand ? "active" : ""}>2. Modelo</span>
+            <span className={selectedPhoneModel ? "active" : ""}>3. Estilo</span>
+          </div>
+        </div>
+        <div className="phone-brand-grid">
+          {PHONE_CATALOG.map((brand) => (
+            <button
+              className={selectedBrandId === brand.id ? "selected" : ""}
+              key={brand.id}
+              type="button"
+              onClick={() => {
+                setSelectedBrandId(brand.id);
+                setSelectedLineId("");
+                setSelectedPhoneModel("");
+                setModelQuery("");
+              }}
+            >
+              <b>{brand.name}</b>
+              <span>{brand.description}</span>
+            </button>
+          ))}
+        </div>
+        {selectedBrand && (
+          <div className="phone-model-browser">
+            <aside>
+              <small>Linhas {selectedBrand.name}</small>
+              {selectedBrand.lines.map((line) => (
+                <button
+                  className={selectedLineId === line.id ? "selected" : ""}
+                  key={line.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedLineId(line.id);
+                    setSelectedPhoneModel("");
+                    setModelQuery("");
+                  }}
+                >
+                  {line.name}<span>→</span>
+                </button>
+              ))}
+            </aside>
+            <div className="phone-model-list">
+              {selectedLine ? (
+                <>
+                  <div className="phone-model-list-heading">
+                    <div><small>{selectedLine.name}</small><strong>Qual é o seu modelo?</strong></div>
+                    <label className="store-search-field">
+                      <span>Buscar modelo</span>
+                      <input type="search" value={modelQuery} onChange={(event) => setModelQuery(event.target.value)} placeholder="Ex.: Galaxy S23" />
+                    </label>
+                  </div>
+                  <div className="phone-model-options">
+                    {visiblePhoneModels.map((model) => (
+                      <button
+                        className={selectedPhoneModel === model ? "selected" : ""}
+                        key={model}
+                        type="button"
+                        onClick={() => setSelectedPhoneModel(model)}
+                      >
+                        {model}
+                      </button>
+                    ))}
+                  </div>
+                  {visiblePhoneModels.length === 0 && (
+                    <div className="store-empty-state">
+                      <b>Nenhum modelo encontrado</b>
+                      <p>Revise a busca ou escolha outra linha do aparelho.</p>
+                      <button type="button" onClick={() => setModelQuery("")}>Limpar busca</button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="phone-model-placeholder"><b>Escolha uma linha</b><p>Depois mostraremos apenas os modelos daquela familia.</p></div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
-      <div className="product-grid">
+      {selectedPhoneModel && (
+        <div className="style-catalog-heading">
+          <div><p className="eyebrow">Agora vem a parte divertida</p><h3>Escolha seu estilo</h3><p>Mostrando capinhas para <b>{selectedPhoneModel}</b>.</p></div>
+          <button type="button" onClick={() => setSelectedPhoneModel("")}>Trocar aparelho</button>
+        </div>
+      )}
+      {selectedPhoneModel ? <div className="style-market">
+        <aside className="style-sidebar">
+          <h4>Coleções</h4>
+          <p>{selectedStyle === "all" ? "Escolha um estilo acima" : `Dentro de ${catalogStyles.find((style) => style.slug === selectedStyle)?.name || selectedStyle}`}</p>
+          <label className="store-search-field compact">
+            <span>Buscar coleção</span>
+            <input type="search" value={collectionQuery} onChange={(event) => setCollectionQuery(event.target.value)} placeholder="Ex.: Kawaii" />
+          </label>
+          {[{ slug: "all", name: "Todas" }, ...visibleCollections].map((collection) => (
+            <label key={collection.slug}>
+              <input type="radio" checked={selectedCollection === collection.slug} onChange={() => setSelectedCollection(collection.slug)} />
+              <span>{collection.name}</span>
+            </label>
+          ))}
+        </aside>
+        <div className="style-results">
+          <div className="store-catalog-tools">
+            <label className="store-search-field">
+              <span>Buscar capinhas</span>
+              <input type="search" value={productQuery} onChange={(event) => setProductQuery(event.target.value)} placeholder="Nome, estilo ou coleção" />
+            </label>
+            <label className="store-sort-field">
+              <span>Ordenar por</span>
+              <select value={sortOrder} onChange={(event) => setSortOrder(event.target.value)}>
+                <option value="featured">Destaques</option>
+                <option value="price-asc">Menor preço</option>
+                <option value="price-desc">Maior preço</option>
+                <option value="name">Nome</option>
+              </select>
+            </label>
+          </div>
+          <div className="style-chips">
+            {[{ slug: "all", name: "Todos", metadata: {} }, ...catalogStyles].map((style) => (
+              <button
+                className={selectedStyle === style.slug ? "active" : ""}
+                key={style.slug}
+                onClick={() => {
+                  setSelectedStyle(style.slug);
+                  setSelectedCollection("all");
+                }}
+              >
+                {style.name} {style.metadata?.icon || ""}
+              </button>
+            ))}
+          </div>
+          {selectedStyle !== "all" && (
+            <div className="collection-chips">
+              {visibleCollections.map((collection) => (
+                <button className={selectedCollection === collection.slug ? "active" : ""} key={collection.slug} onClick={() => setSelectedCollection(collection.slug)}>{collection.name}</button>
+              ))}
+            </div>
+          )}
+          <div className="store-result-line">
+            <p className="style-result-count">{visibleProducts.length} produto{visibleProducts.length === 1 ? "" : "s"} encontrado{visibleProducts.length === 1 ? "" : "s"}</p>
+            {(productQuery || selectedStyle !== "all" || selectedCollection !== "all") && (
+              <button type="button" onClick={() => {
+                setProductQuery("");
+                setSelectedStyle("all");
+                setSelectedCollection("all");
+                setCollectionQuery("");
+              }}>Limpar filtros</button>
+            )}
+          </div>
+          {visibleProducts.length > 0 ? <div className="product-grid">
         {visibleProducts.map((product) => (
           <article className="product-card" key={product.id ?? product.slug ?? product.title}>
             <div className={`product-art ${product.art}`}>
@@ -750,18 +954,40 @@ export default function Shop({ initialProducts = DEFAULT_PRODUCTS }) {
                 <img className="product-image" src={product.imageUrl} alt={product.title} />
               ) : (
                 <>
-                  {product.category === "capinha" && <div className="case-mock"><i /><b>{product.art === "black-case" ? "SUA FOTO" : "SEU ESTILO"}</b></div>}
+                  {product.category === "capinha" && <div className="case-mock"><i /><b>{product.title}</b></div>}
                   {product.category === "teste" && <div className="case-mock test-case"><i /><b>PIX<br />R$ 1</b></div>}
                   {product.category === "quadro" && <div className="frame-mock"><span>NOSSO</span><b>MOMENTO</b><i /></div>}
                   {product.category === "kit" && <><div className="frame-mock mini"><b>NÓS</b><i /></div><div className="case-mock mini-case"><b>LOVE</b></div></>}
                 </>
               )}
             </div>
-            <div className="product-meta"><div><span>{product.label}</span><h3>{product.title}</h3></div><p>A partir de <b>R$ {product.price}</b></p></div>
-            <button className="card-button" onClick={() => openProduct(product)}>Personalizar <span>↗</span></button>
+            <div className="product-meta"><div><span>{product.metadata?.collection_slug || product.label}</span><h3>{product.title}</h3></div><p>A partir de <b>R$ {product.price}</b></p></div>
+            <Link
+              className="card-button"
+              href={`/produto/${product.slug}?modelo=${encodeURIComponent(selectedPhoneModel)}&marca=${encodeURIComponent(selectedBrand?.name || "")}`}
+            >
+              Ver produto <span>↗</span>
+            </Link>
           </article>
         ))}
-      </div>
+          </div> : (
+            <div className="store-empty-state catalog-empty">
+              <b>Nenhuma capinha encontrada</b>
+              <p>Tente outro termo ou remova alguns filtros para ver mais opções.</p>
+              <button type="button" onClick={() => {
+                setProductQuery("");
+                setSelectedStyle("all");
+                setSelectedCollection("all");
+              }}>Mostrar todas</button>
+            </div>
+          )}
+        </div>
+      </div> : (
+        <div className="styles-locked">
+          <span>03</span>
+          <div><b>Seus estilos aparecem aqui</b><p>Selecione a marca, a linha e o modelo do celular para continuar.</p></div>
+        </div>
+      )}
       {selected && (
         <div className="modal-backdrop" onMouseDown={closeModal}>
           <div className="custom-modal order-modal" onMouseDown={(event) => event.stopPropagation()}>

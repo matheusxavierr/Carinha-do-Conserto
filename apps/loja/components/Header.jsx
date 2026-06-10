@@ -4,10 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import Brand from "./Brand";
+import { useCart } from "./CartContext";
 
 const institutionalUrl = process.env.NEXT_PUBLIC_INSTITUTIONAL_URL || "https://carinhadoconserto.com.br";
 const links = [
-  ["/", "Personalizados", false],
+  ["/", "Capinhas", false],
   [`${institutionalUrl}/servicos`, "Servicos", true],
   [`${institutionalUrl}/sobre`, "Sobre nos", true],
   [`${institutionalUrl}/contato`, "Contato", true],
@@ -16,6 +17,7 @@ const links = [
 export default function Header() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const { count } = useCart();
 
   return (
     <header className="site-header">
@@ -37,9 +39,14 @@ export default function Header() {
           Fale conosco <span>↗</span>
         </a>
       </nav>
-      <a className="nav-cta desktop-only" href={`${institutionalUrl}/contato`}>
-        Fale conosco <span>↗</span>
-      </a>
+      <div className="header-actions">
+        <Link className="cart-link" href="/carrinho">
+          Carrinho <b>{count}</b>
+        </Link>
+        <a className="nav-cta desktop-only" href={`${institutionalUrl}/contato`}>
+          Fale conosco <span>↗</span>
+        </a>
+      </div>
       <button
         className={`menu-button ${open ? "open" : ""}`}
         aria-label="Abrir menu"

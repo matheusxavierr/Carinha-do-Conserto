@@ -83,18 +83,30 @@ async function uploadOrderFiles({ supabase, orderId, files }) {
 }
 
 export async function createPendingOrder(payload) {
-  const productName = cleanString(payload.productName);
+  const requestedItems = Array.isArray(payload.items) && payload.items.length
+    ? payload.items
+    : [{ productName: payload.productName, productType: payload.productType, quantity: 1, phoneModel: payload.personalization?.phoneModel }];
+  const pricedItems = await Promise.all(requestedItems.map(async (item) => {
+    const productName = cleanString(item.productName);
+    const price = await getProductPrice(productName);
+    if (!price) {
+      const error = new Error(`Produto invalido: ${productName}.`);
+      error.status = 400;
+      throw error;
+    }
+    return {
+      productName,
+      productType: cleanString(item.productType || "case"),
+      phoneModel: cleanString(item.phoneModel),
+      quantity: Math.max(1, Number(item.quantity || 1)),
+      unitAmountCents: price.cents,
+    };
+  }));
+  const productName = pricedItems[0].productName;
   const productType = cleanString(payload.productType);
   const paymentMethod = cleanString(payload.paymentMethod);
   const destinationPostalCode = onlyDigits(payload.address?.cep);
   const shippingServiceId = cleanString(payload.shippingServiceId);
-  const price = await getProductPrice(productName);
-
-  if (!price) {
-    const error = new Error("Produto invalido.");
-    error.status = 400;
-    throw error;
-  }
 
   if (!["pix", "cartao"].includes(paymentMethod)) {
     const error = new Error("Forma de pagamento invalida.");
@@ -132,7 +144,10 @@ export async function createPendingOrder(payload) {
     throw error;
   }
 
-  const productAmountCents = price.cents;
+  const productAmountCents = pricedItems.reduce(
+    (total, item) => total + item.unitAmountCents * item.quantity,
+    0,
+  );
   const shippingAmountCents = shipping.priceCents;
   const totalAmountCents = productAmountCents + shippingAmountCents;
   const orderNumber = makeOrderNumber();
@@ -175,16 +190,16 @@ export async function createPendingOrder(payload) {
       number: cleanString(payload.address?.number),
       complement: cleanString(payload.address?.complement) || null,
     }),
-    supabase.from("order_items").insert({
+    supabase.from("order_items").insert(pricedItems.map((item) => ({
       order_id: order.id,
-      product_name: productName,
-      product_type: productType,
-      phone_model: personalization.phoneModel || personalization.kitPhoneModel || null,
+      product_name: item.productName,
+      product_type: item.productType || productType,
+      phone_model: item.phoneModel || personalization.phoneModel || null,
       ...frameData(personalization),
       description: cleanString(personalization.description),
-      quantity: 1,
-      unit_amount_cents: productAmountCents,
-    }),
+      quantity: item.quantity,
+      unit_amount_cents: item.unitAmountCents,
+    }))),
     supabase.from("order_shipping").insert({
       order_id: order.id,
       service_id: String(shipping.id),

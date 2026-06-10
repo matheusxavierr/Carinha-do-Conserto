@@ -40,13 +40,21 @@ export async function POST(request) {
     attempts.set(clientId, [...recentAttempts, now]);
 
     const body = await request.json();
-    const price = await getProductPrice(body.productName);
+    const requestedItems = Array.isArray(body.items) && body.items.length
+      ? body.items
+      : [{ productName: body.productName, quantity: 1 }];
+    const pricedItems = await Promise.all(requestedItems.map(async (item) => ({
+      ...item,
+      quantity: Math.max(1, Number(item.quantity || 1)),
+      price: await getProductPrice(item.productName),
+    })));
+    const price = pricedItems[0]?.price;
     const name = String(body.customer?.name ?? "").trim();
     const email = String(body.customer?.email ?? "").trim();
     const phone = cleanPhone(body.customer?.phone);
     const destinationPostalCode = onlyDigits(body.destinationPostalCode ?? body.address?.cep);
 
-    if (!price) return NextResponse.json({ error: "Produto invalido." }, { status: 400 });
+    if (!price || pricedItems.some((item) => !item.price)) return NextResponse.json({ error: "Produto invalido." }, { status: 400 });
     if (name.length < 3 || !email.includes("@") || phone.length < 13) {
       return NextResponse.json({ error: "Dados do cliente invalidos." }, { status: 400 });
     }
@@ -66,18 +74,19 @@ export async function POST(request) {
     const origin = request.headers.get("origin") || new URL(request.url).origin;
     const redirectUrl = process.env.INFINITEPAY_REDIRECT_URL || `${origin}/pagamento/sucesso`;
     const webhookUrl = process.env.INFINITEPAY_WEBHOOK_URL || undefined;
-    const totalCents = price.cents + shipping.priceCents;
+    const productTotalCents = pricedItems.reduce((total, item) => total + item.price.cents * item.quantity, 0);
+    const totalCents = productTotalCents + shipping.priceCents;
     const orderNsu = body.orderNsu || body.orderNumber || makeOrderNsu();
 
     const checkout = await createInfinitePayCheckout({
       productName: body.productName,
       amountCents: totalCents,
       items: [
-        {
-          quantity: 1,
-          price: price.cents,
-          description: body.productName,
-        },
+        ...pricedItems.map((item) => ({
+          quantity: item.quantity,
+          price: item.price.cents,
+          description: `${item.productName}${item.phoneModel ? ` - ${item.phoneModel}` : ""}`,
+        })),
         {
           quantity: 1,
           price: shipping.priceCents,
@@ -108,7 +117,7 @@ export async function POST(request) {
       ...checkout,
       orderId: body.orderId,
       shipping,
-      productAmountCents: price.cents,
+      productAmountCents: productTotalCents,
       totalAmountCents: totalCents,
     }, { status: 201 });
   } catch (error) {

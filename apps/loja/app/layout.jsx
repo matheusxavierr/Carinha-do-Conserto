@@ -7,7 +7,7 @@ export const metadata = {
     template: "%s | Loja Carinha do Conserto",
   },
   description:
-    "Capinhas, quadros e kits personalizados criados do seu jeito.",
+    "Capinhas para diferentes modelos de celular, com estilos exclusivos e compra segura.",
 };
 
 export default function RootLayout({ children }) {

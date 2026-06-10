@@ -105,7 +105,7 @@ function inferArt(product) {
   return "purple-case";
 }
 
-function normalizeProduct(product) {
+export function normalizeProduct(product) {
   const category = String(product.category ?? "capinha").trim().toLowerCase();
   const priceCents = Number(product.price_cents ?? product.priceCents ?? 0);
 
@@ -113,7 +113,9 @@ function normalizeProduct(product) {
     id: product.id,
     slug: product.slug,
     category,
-    kind: product.product_type ?? product.productType ?? category,
+    kind: ["case_style", "case_product"].includes(product.product_type ?? product.productType)
+      ? "case"
+      : product.product_type ?? product.productType ?? category,
     label: product.metadata?.label || CATEGORY_LABELS[category] || category,
     title: product.name,
     price: formatPrice(priceCents),
@@ -123,6 +125,49 @@ function normalizeProduct(product) {
     imageUrl: product.image_url || "",
     metadata: product.metadata || {},
   };
+}
+
+export async function getCaseStyles() {
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from("products")
+      .select("*")
+      .in("product_type", ["case_style", "case_product"])
+      .eq("is_active", true)
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: false });
+
+    if (error) throw error;
+    return (data ?? []).map(normalizeProduct);
+  } catch (error) {
+    console.warn("Falha ao buscar estilos de capinha:", error.message);
+    return [];
+  }
+}
+
+export async function getCaseTaxonomy() {
+  try {
+    const { data, error } = await getSupabaseAdmin()
+      .from("products")
+      .select("*")
+      .in("product_type", ["style_group", "case_collection"])
+      .eq("is_active", true)
+      .order("sort_order", { ascending: true });
+    if (error) throw error;
+    return {
+      styles: (data ?? []).filter((item) => item.product_type === "style_group"),
+      collections: (data ?? []).filter((item) => item.product_type === "case_collection"),
+    };
+  } catch (error) {
+    console.warn("Falha ao buscar taxonomia de capinhas:", error.message);
+    return { styles: [], collections: [] };
+  }
+}
+
+export async function getCaseStyleBySlug(slug) {
+  const styles = await getCaseStyles();
+  return styles.find((style) => style.slug === slug) ?? null;
 }
 
 async function fetchSupabaseProducts() {

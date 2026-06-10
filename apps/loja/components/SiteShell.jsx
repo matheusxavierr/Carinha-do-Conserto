@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
+import { CartProvider } from "@/components/CartContext";
 
 export default function SiteShell({ children }) {
   const pathname = usePathname();
@@ -12,7 +13,7 @@ export default function SiteShell({ children }) {
   }
 
   return (
-    <>
+    <CartProvider>
       <div className="announcement">
         <span>Personalizados exclusivos</span>
         <i />
@@ -21,6 +22,6 @@ export default function SiteShell({ children }) {
       <Header />
       <main>{children}</main>
       <Footer />
-    </>
+    </CartProvider>
   );
 }
